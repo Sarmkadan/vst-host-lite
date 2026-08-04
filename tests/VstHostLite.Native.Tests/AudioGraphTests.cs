@@ -3,6 +3,9 @@ using Xunit;
 
 namespace VstHostLite.Native.Tests;
 
+/// <summary>
+/// Contains tests for the AudioGraph class functionality.
+/// </summary>
 public class AudioGraphTests : IAudioGraphTests
 {
  [Fact]
