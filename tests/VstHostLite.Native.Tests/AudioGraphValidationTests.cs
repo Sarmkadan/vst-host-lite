@@ -68,7 +68,7 @@ public class AudioGraphValidationTests
     {
         // Arrange
         var graph = new AudioGraph();
-        var node = new GraphNode(null!, nint.Zero);
+        var node = new GraphNode(null!, new nint(1));
         graph.AddNode(node);
 
         // Act
@@ -89,7 +89,7 @@ public class AudioGraphValidationTests
     {
         // Arrange
         var graph = new AudioGraph();
-        var node = new GraphNode("   ", nint.Zero);
+        var node = new GraphNode("   ", new nint(1));
         graph.AddNode(node);
 
         // Act
@@ -110,7 +110,7 @@ public class AudioGraphValidationTests
     {
         // Arrange
         var graph = new AudioGraph();
-        var node = graph.AddNode("validNode", nint.Zero);
+        var node = graph.AddNode("validNode", new nint(1));
 
         // Act
         var problems = graph.Validate();
@@ -532,14 +532,11 @@ public class AudioGraphValidationTests
         // Arrange - Create a node and connect it to itself
         var graph = new AudioGraph();
         var node1 = graph.AddNode("selfConnected", new nint(1));
-        graph.Connect(node1, node1); // Self-connection
 
-        // Act
-        var problems = graph.Validate();
-
-        // Assert - Should detect the cycle
-        Assert.Single(problems);
-        Assert.Contains("cycle", problems[0]);
+        // Act & Assert - Connect rejects self-connections outright, so the graph never
+        // receives a self-link through the public API.
+        Assert.Throws<InvalidOperationException>(() => graph.Connect(node1, node1));
+        Assert.Empty(graph.Validate());
     }
 
     /// <summary>

@@ -35,16 +35,16 @@ namespace VstHostLite.Native.Tests
         public void ClearPluginCache_ValidModule_DoesNotThrow()
         {
             // Arrange: create a NativeModule instance via its non‑public constructor.
-            // The constructor signature is (IntPtr handle, string path) in the current codebase.
+            // The constructor signature is (string path, nint handle, ExitDelegate? exitDelegate) in the current codebase.
             var ctor = typeof(NativeModule).GetConstructor(
                 BindingFlags.Instance | BindingFlags.NonPublic,
                 binder: null,
-                new[] { typeof(IntPtr), typeof(string) },
+                new[] { typeof(string), typeof(IntPtr), typeof(NativeModule).GetNestedType("ExitDelegate", BindingFlags.NonPublic)! },
                 modifiers: null);
 
             Assert.NotNull(ctor); // Ensure the constructor exists; otherwise the test will fail early.
 
-            var dummyModule = (NativeModule)ctor!.Invoke(new object[] { IntPtr.Zero, "dummy_path" });
+            var dummyModule = (NativeModule)ctor!.Invoke(new object?[] { "dummy_path", IntPtr.Zero, null });
 
             // Act
             var exception = Record.Exception(() => dummyModule.ClearPluginCache());

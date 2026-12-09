@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -24,8 +25,12 @@ public static class NativeModuleJsonExtensions
     /// <param name="indented">Whether the output should be indented.</param>
     /// <returns>A JSON representation of the module.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="value"/> is <c>null</c>.</exception>
-    public static string ToJson(this NativeModule value, bool indented = false) =>
-        JsonSerializer.Serialize(new { value.Path }, indented ? new JsonSerializerOptions(_options) { WriteIndented = true } : _options);
+    public static string ToJson(this NativeModule value, bool indented = false)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+
+        return JsonSerializer.Serialize(new { value.Path }, indented ? new JsonSerializerOptions(_options) { WriteIndented = true } : _options);
+    }
 
     /// <summary>
     /// Deserializes a JSON string into a <see cref="NativeModule"/> instance.
@@ -42,6 +47,11 @@ public static class NativeModuleJsonExtensions
 
         var dto = JsonSerializer.Deserialize<ModuleDto>(json, _options)
         ?? throw new JsonException("Deserialized ModuleDto is null.");
+
+        if (string.IsNullOrWhiteSpace(dto.Path))
+        {
+            throw new JsonException("JSON is missing the required 'path' property.");
+        }
 
         return NativeModule.Load(dto.Path);
     }
@@ -63,7 +73,7 @@ public static class NativeModuleJsonExtensions
             value = FromJson(json);
             return true;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or IOException or DllNotFoundException or EntryPointNotFoundException)
         {
             value = null;
             return false;

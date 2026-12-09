@@ -9,38 +9,25 @@ namespace VstHostLite.Native.Tests;
 
 public class MeteringNodeExtensionsTests
 {
-    // Helper to create a MeteringNode with custom Peak/RMS data via reflection.
+    // Builds a MeteringNode whose current metering reports exactly the given per-channel peaks
+    // and RMS values. Peak and RMS are not independently settable through the public API, so the
+    // node's private state is set directly. With one sample per channel the RMS equals sqrt(r * r),
+    // which round-trips to r exactly.
     private static MeteringNode CreateNode(float[] peak, float[] rms)
     {
-        // Create an instance of the concrete MeteringNode type.
-        var node = (MeteringNode)Activator.CreateInstance(typeof(MeteringNode))!;
-
-        // Find the nested MeteringData type (could be public or internal).
-        var meteringDataType = typeof(MeteringNode).GetNestedType("MeteringData",
-            BindingFlags.Public | BindingFlags.NonPublic)
-            ?? throw new InvalidOperationException("MeteringData type not found.");
-
-        // Create an instance of the MeteringData struct/class.
-        var meteringData = Activator.CreateInstance(meteringDataType)!;
-
-        // Set the Peak and RMS fields (they are expected to be float[]).
-        var peakField = meteringDataType.GetField("Peak",
-            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-            ?? throw new InvalidOperationException("Peak field not found.");
-        var rmsField = meteringDataType.GetField("RMS",
-            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-            ?? throw new InvalidOperationException("RMS field not found.");
-
-        peakField.SetValue(meteringData, peak);
-        rmsField.SetValue(meteringData, rms);
-
-        // Assign the MeteringData to the node's CurrentMetering property (may be private setter).
-        var prop = typeof(MeteringNode).GetProperty("CurrentMetering",
-            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-            ?? throw new InvalidOperationException("CurrentMetering property not found.");
-
-        prop.SetValue(node, meteringData);
+        var node = new MeteringNode(1);
+        SetField(node, "_channelCount", rms.Length);
+        SetField(node, "_peak", (float[])peak.Clone());
+        SetField(node, "_sumSquares", rms.Select(r => (double)r * r).ToArray());
+        SetField(node, "_sampleCount", rms.Length == 0 ? 0L : 1L);
         return node;
+    }
+
+    private static void SetField(MeteringNode node, string name, object value)
+    {
+        var field = typeof(MeteringNode).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException($"Field '{name}' not found on MeteringNode.");
+        field.SetValue(node, value);
     }
 
     [Fact]

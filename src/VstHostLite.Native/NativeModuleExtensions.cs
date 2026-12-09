@@ -17,8 +17,12 @@ public static class NativeModuleExtensions
     /// <param name="module">The native module instance.</param>
     /// <returns>The file name without extension, or <see langword="null"/> if the path is invalid or empty.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="module"/> is <see langword="null"/></exception>
-    public static string GetFileNameWithoutExtension(this NativeModule module)
-        => Path.GetFileNameWithoutExtension(module?.Path);
+    public static string? GetFileNameWithoutExtension(this NativeModule module)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+
+        return Path.GetFileNameWithoutExtension(module.Path);
+    }
 
     /// <summary>
     /// Gets the directory containing the native module.
@@ -26,8 +30,14 @@ public static class NativeModuleExtensions
     /// <param name="module">The native module instance.</param>
     /// <returns>The directory path containing the module, or <see langword="null"/> if the path is invalid or empty.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="module"/> is <see langword="null"/></exception>
-    public static string GetDirectory(this NativeModule module)
-        => Path.GetDirectoryName(module?.Path);
+    public static string? GetDirectory(this NativeModule module)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+
+        // Path.GetDirectoryName returns "" (not null) for a bare file name.
+        var directory = Path.GetDirectoryName(module.Path);
+        return string.IsNullOrEmpty(directory) ? null : directory;
+    }
 
     /// <summary>
     /// Determines whether the native module is a Windows DLL (has .dll extension).
@@ -36,7 +46,11 @@ public static class NativeModuleExtensions
     /// <returns><see langword="true"/> if the module is a Windows DLL; otherwise, <see langword="false"/>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="module"/> is <see langword="null"/></exception>
     public static bool IsWindowsDll(this NativeModule module)
-        => string.Equals(Path.GetExtension(module?.Path), ".dll", StringComparison.OrdinalIgnoreCase);
+    {
+        ArgumentNullException.ThrowIfNull(module);
+
+        return string.Equals(Path.GetExtension(module.Path), ".dll", StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>
     /// Gets the file version information from the native module if available.

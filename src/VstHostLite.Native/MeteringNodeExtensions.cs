@@ -45,8 +45,14 @@ public static class MeteringNodeExtensions
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="node"/> is null.</exception>
     public static IEnumerable<(int ChannelIndex, float Peak, float RMS)> GetChannelMetering(this MeteringNode node)
     {
+        // Validate eagerly: an iterator method would defer the check until enumeration.
         ArgumentNullException.ThrowIfNull(node);
 
+        return EnumerateChannelMetering(node);
+    }
+
+    private static IEnumerable<(int ChannelIndex, float Peak, float RMS)> EnumerateChannelMetering(MeteringNode node)
+    {
         var metering = node.CurrentMetering;
         int channelCount = Math.Min(metering.Peak.Length, metering.RMS.Length);
 

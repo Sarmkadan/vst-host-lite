@@ -26,6 +26,17 @@ public static class NativeModuleCache
         public NativeModule Module => _module ?? throw new ObjectDisposedException(nameof(CacheEntry));
         public int RefCount => _refCount;
 
+        public bool IsDisposed
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _disposed;
+                }
+            }
+        }
+
         public CacheEntry(string path, NativeModule module)
         {
             Path = path;
@@ -135,7 +146,15 @@ public static class NativeModuleCache
 
         if (_cache.TryGetValue(path, out var entry))
         {
+            // An entry whose last reference was already released is disposed. Releasing it
+            // again drops it from the cache so the path is no longer reported as cached.
+            var wasDisposed = entry.IsDisposed;
             entry.Release();
+
+            if (wasDisposed)
+            {
+                _cache.TryRemove(new KeyValuePair<string, CacheEntry>(path, entry));
+            }
         }
         else
         {

@@ -145,42 +145,72 @@ public static class AudioGraphValidation
             }
         }
 
-        // Check for disconnected components
-        var connectedComponents = new HashSet<GraphNode>();
+        // Check for disconnected components: group nodes into components using both
+        // Prev and Next links, then report every node outside the component of the
+        // first connected node. Isolated nodes are reported only when some other node
+        // is connected; a graph with no connections at all is not a disconnection.
+        var parent = new Dictionary<GraphNode, GraphNode>();
         foreach (var node in nodes)
         {
-            if (node.Prev == null && node.Next == null)
+            parent[node] = node;
+        }
+
+        foreach (var node in nodes)
+        {
+            if (node.Next is { } next && parent.ContainsKey(next))
             {
-                // Single node with no connections is valid
-                continue;
+                Union(parent, node, next);
             }
 
-            // Traverse backwards. Each walk tracks its own visited set so that a cyclic
-            // Prev/Next chain terminates instead of looping forever.
-            var walked = new HashSet<GraphNode>();
-            for (var current = node; current != null && walked.Add(current); current = current.Prev)
+            if (node.Prev is { } prev && parent.ContainsKey(prev))
             {
-                connectedComponents.Add(current);
-            }
-
-            // Traverse forwards
-            walked.Clear();
-            for (var current = node; current != null && walked.Add(current); current = current.Next)
-            {
-                connectedComponents.Add(current);
+                Union(parent, node, prev);
             }
         }
 
-        // Report nodes that have connections but are not in any connected component
+        var firstConnected = nodes.FirstOrDefault(n => n.Prev is not null || n.Next is not null);
+        if (firstConnected is null)
+        {
+            return;
+        }
+
+        var mainRoot = Find(parent, firstConnected);
         foreach (var node in nodes)
         {
-            if (node.Prev is not null || node.Next is not null)
+            if (Find(parent, node) != mainRoot)
             {
-                if (!connectedComponents.Contains(node))
-                {
-                    problems.Add($"Node '{GetNodeIdentifier(node)}' is part of a disconnected component.");
-                }
+                problems.Add($"Node '{GetNodeIdentifier(node)}' is part of a disconnected component.");
             }
+        }
+    }
+
+    private static GraphNode Find(Dictionary<GraphNode, GraphNode> parent, GraphNode node)
+    {
+        var root = node;
+        while (!ReferenceEquals(parent[root], root))
+        {
+            root = parent[root];
+        }
+
+        // Path compression
+        var current = node;
+        while (!ReferenceEquals(parent[current], root))
+        {
+            var next = parent[current];
+            parent[current] = root;
+            current = next;
+        }
+
+        return root;
+    }
+
+    private static void Union(Dictionary<GraphNode, GraphNode> parent, GraphNode a, GraphNode b)
+    {
+        var rootA = Find(parent, a);
+        var rootB = Find(parent, b);
+        if (!ReferenceEquals(rootA, rootB))
+        {
+            parent[rootB] = rootA;
         }
     }
 
@@ -217,7 +247,8 @@ public static class AudioGraphValidation
 
         // Only follow Next pointers to avoid false cycle detection from bidirectional Prev/Next links
         // The graph structure is intentionally bidirectional, so we only check in the forward direction
-        if (!hasCycle && node.Next != null)
+        // A self-loop is already reported as a self-reference by ValidateNode.
+        if (!hasCycle && node.Next != null && !ReferenceEquals(node.Next, node))
         {
             CheckCycle(node.Next, visited, recursionStack, problems, ref hasCycle);
         }
@@ -234,7 +265,7 @@ public static class AudioGraphValidation
     {
         ArgumentNullException.ThrowIfNull(node);
 
-        return string.IsNullOrWhiteSpace(node.Name)
+        return string.IsNullOrEmpty(node.Name)
             ? $"Node@{node.GetHashCode():X8}"
             : node.Name;
     }

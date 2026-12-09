@@ -1,3 +1,5 @@
+using System;
+using System.Linq;
 using Xunit;
 
 namespace VstHostLite.Native.Tests
@@ -34,8 +36,11 @@ namespace VstHostLite.Native.Tests
         [Fact]
         public void Clone_NullBuffer_ThrowsArgumentNullException()
         {
+            // Arrange
+            AudioBuffer? buffer = null;
+
             // Act and Assert
-            Assert.Throws<ArgumentNullException>(() => new AudioBuffer(2, 10).Clone());
+            Assert.Throws<ArgumentNullException>(() => buffer!.Clone());
         }
 
         [Fact]
@@ -61,10 +66,11 @@ namespace VstHostLite.Native.Tests
             target.CopyToChannel(source, 0);
 
             // Assert
+            // The mono source is written only into the requested target channel.
             for (int i = 0; i < target.Frames; i++)
             {
-                Assert.Equal(source[i, 0], target[0, i]);
-                Assert.Equal(source[i, 0], target[1, i]);
+                Assert.Equal(source[0, i], target[0, i]);
+                Assert.Equal(0.0f, target[1, i]);
             }
         }
 
@@ -93,11 +99,16 @@ namespace VstHostLite.Native.Tests
             var channels = buffer.GetChannelBuffers();
 
             // Assert
-            Assert.Single(channels);
-            var channel = channels.First();
-            for (int i = 0; i < channel.Frames; i++)
+            // One mono buffer per channel of the source
+            var list = channels.ToList();
+            Assert.Equal(buffer.Channels, list.Count);
+            for (int c = 0; c < list.Count; c++)
             {
-                Assert.Equal(buffer[0, i], channel[i, 0]);
+                Assert.Equal(1, list[c].Channels);
+                for (int i = 0; i < list[c].Frames; i++)
+                {
+                    Assert.Equal(buffer[c, i], list[c][0, i]);
+                }
             }
         }
 
@@ -129,8 +140,9 @@ namespace VstHostLite.Native.Tests
             // Assert
             for (int i = 0; i < buffer.Frames; i++)
             {
-                Assert.Equal(1.5f, buffer[0, i]);
-                Assert.Equal(1.5f, buffer[1, i]);
+                // Samples are added, scaled by the mix factor: 1.0 + 2.0 * 0.5
+                Assert.Equal(2.0f, buffer[0, i]);
+                Assert.Equal(2.0f, buffer[1, i]);
             }
         }
 
