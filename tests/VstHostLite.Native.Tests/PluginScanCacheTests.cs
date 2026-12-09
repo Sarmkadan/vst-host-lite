@@ -48,6 +48,9 @@ public class PluginScanCacheTests : IPluginScanCacheTests, IEquatable<PluginScan
         var testPluginPath = Path.GetTempFileName() + PluginScanCacheTestsConstants.Vst3Extension;
         var cacheFilePath = testPluginPath + PluginScanCache.CacheFileExtension;
 
+        // Save reads the plugin file's size and write time, so the file must exist.
+        File.WriteAllText(testPluginPath, "dummy");
+
         try
         {
             var testInfos = new List<PluginClassInfo>
@@ -144,6 +147,9 @@ public class PluginScanCacheTests : IPluginScanCacheTests, IEquatable<PluginScan
         // Arrange
         var testPluginPath = Path.GetTempFileName() + PluginScanCacheTestsConstants.Vst3Extension;
         var cacheFilePath = testPluginPath + PluginScanCache.CacheFileExtension;
+
+        // Save reads the plugin file's size and write time, so the file must exist.
+        File.WriteAllText(testPluginPath, "dummy");
 
         try
         {

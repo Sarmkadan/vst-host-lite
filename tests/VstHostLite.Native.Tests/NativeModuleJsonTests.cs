@@ -10,6 +10,8 @@ namespace VstHostLite.Native.Tests;
     /// </summary>
 public class NativeModuleJsonTests
 {
+    private static string PathJson(string path) => JsonSerializer.Serialize(new { path });
+
     /// <summary>
     /// Tests that FromJson returns a NativeModule when given valid JSON with an existing path.
     /// </summary>
@@ -17,8 +19,8 @@ public class NativeModuleJsonTests
     public void FromJson_WithValidJson_ReturnsNativeModule()
     {
         // Arrange - Create a valid JSON string with a path that exists
-        var testDllPath = Path.Combine(AppContext.BaseDirectory, "VstHostLite.Native.dll");
-        var json = $"{{\"path\": \"{testDllPath}\"}}";
+        var testDllPath = TestNativeLibraries.Primary;
+        var json = PathJson(testDllPath);
 
         // Act
         var module = NativeModuleJsonExtensions.FromJson(json);
@@ -104,8 +106,8 @@ public class NativeModuleJsonTests
     public void TryFromJson_WithValidJson_ReturnsTrueAndModule()
     {
         // Arrange
-        var testDllPath = Path.Combine(AppContext.BaseDirectory, "VstHostLite.Native.dll");
-        var json = $"{{\"path\": \"{testDllPath}\"}}";
+        var testDllPath = TestNativeLibraries.Primary;
+        var json = PathJson(testDllPath);
 
         // Act
         var result = NativeModuleJsonExtensions.TryFromJson(json, out var module);
@@ -156,8 +158,8 @@ public class NativeModuleJsonTests
     public void Roundtrip_SerializationDeserialization_PreservesPath()
     {
         // Arrange - Test the roundtrip by manually creating JSON that matches the expected format
-        var originalPath = Path.Combine(AppContext.BaseDirectory, "VstHostLite.Native.dll");
-        var json = $"{{\"path\": \"{originalPath}\"}}";
+        var originalPath = TestNativeLibraries.Primary;
+        var json = PathJson(originalPath);
 
         // Act - deserialize then serialize back
         var module = NativeModuleJsonExtensions.FromJson(json);
@@ -178,8 +180,8 @@ public class NativeModuleJsonTests
     public void Roundtrip_WithIndentedSerialization_PreservesPath()
     {
         // Arrange
-        var originalPath = Path.Combine(AppContext.BaseDirectory, "VstHostLite.Native.dll");
-        var json = $"{{\"path\": \"{originalPath}\"}}";
+        var originalPath = TestNativeLibraries.Primary;
+        var json = PathJson(originalPath);
 
         // Act
         var module = NativeModuleJsonExtensions.FromJson(json);
@@ -200,7 +202,7 @@ public class NativeModuleJsonTests
     public void ToJson_ProducesCamelCaseProperties()
     {
         // Arrange
-        var testDllPath = Path.Combine(AppContext.BaseDirectory, "VstHostLite.Native.dll");
+        var testDllPath = TestNativeLibraries.Primary;
         var module = NativeModule.Load(testDllPath);
 
         // Act - explicitly call NativeModuleJsonExtensions.ToJson
@@ -219,7 +221,7 @@ public class NativeModuleJsonTests
     public void ToJson_WithIndentedTrue_ReturnsFormattedJson()
     {
         // Arrange
-        var testDllPath = Path.Combine(AppContext.BaseDirectory, "VstHostLite.Native.dll");
+        var testDllPath = TestNativeLibraries.Primary;
         var module = NativeModule.Load(testDllPath);
 
         // Act - explicitly call NativeModuleJsonExtensions.ToJson
@@ -240,7 +242,7 @@ public class NativeModuleJsonTests
     {
         // Arrange
         var nonExistentPath = "/non/existent/path.dll";
-        var json = $"{{\"path\": \"{nonExistentPath}\"}}";
+        var json = PathJson(nonExistentPath);
 
         // Act & Assert
         // This should throw FileNotFoundException because the path doesn't exist
@@ -255,7 +257,7 @@ public class NativeModuleJsonTests
     {
         // Arrange
         var nonExistentPath = "/non/existent/path.dll";
-        var json = $"{{\"path\": \"{nonExistentPath}\"}}";
+        var json = PathJson(nonExistentPath);
 
         // Act
         var result = NativeModuleJsonExtensions.TryFromJson(json, out var module);
@@ -272,7 +274,7 @@ public class NativeModuleJsonTests
     public void DtoSerializationShape_MatchesExpectedFormat()
     {
         // Arrange
-        var testDllPath = Path.Combine(AppContext.BaseDirectory, "VstHostLite.Native.dll");
+        var testDllPath = TestNativeLibraries.Primary;
         var module = NativeModule.Load(testDllPath);
 
         // Act - explicitly call NativeModuleJsonExtensions.ToJson

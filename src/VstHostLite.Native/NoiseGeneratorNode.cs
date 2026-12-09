@@ -27,6 +27,7 @@ public sealed class NoiseGeneratorNode : INoiseGeneratorNode, IEquatable<NoiseGe
     public NoiseGeneratorNode(string name, int frames, int? seed = null)
     {
         ArgumentNullException.ThrowIfNull(name);
+        Name = name;
         if (frames <= 0)
             throw new ArgumentOutOfRangeException(nameof(frames), "Frames must be positive.");
 

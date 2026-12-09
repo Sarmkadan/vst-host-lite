@@ -342,11 +342,10 @@ public class AudioGraphTests : IAudioGraphTests, IEquatable<AudioGraphTests>
   // Act - connect node1 to node3 instead
   graph.Connect(node1, node3);
 
-  // Assert - Connect doesn't clear old connections, just overwrites Next/Pprev
+  // Assert - Connect replaces node1's Next and detaches node2 from the chain
   Assert.Equal(node3, node1.Next);
   Assert.Equal(node1, node3.Prev);
-  // Old connections remain but are no longer part of the chain
-  Assert.Equal(node2, node1.Next); // This is the new connection
+  Assert.Null(node2.Prev);
  }
 
  [Fact]

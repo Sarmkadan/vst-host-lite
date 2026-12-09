@@ -24,8 +24,7 @@ public static class AudioGraphExtensions
             throw new ArgumentException(AudioGraphExtensionsConstants.NodeNotPartOfGraphExceptionMessage, nameof(node));
         }
 
-        var nodesList = (List<GraphNode>)nodes;
-        nodesList.Remove(node);
+        graph.RemoveTrackedNode(node);
 
         // Update connections for adjacent nodes
         if (node.Prev is { } prev)

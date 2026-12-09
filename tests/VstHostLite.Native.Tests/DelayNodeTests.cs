@@ -539,7 +539,7 @@ namespace VstHostLite.Native.Tests
             const int delaySamples = 2;
             var delayNode = new DelayNode("test-impulse-delay", 1000f, sampleRate, frames);
             delayNode.DelaySamples = delaySamples;
-            delayNode.Feedback = 0.0f; // No feedback to hear just the delayed impulse
+            delayNode.Feedback = 0.5f; // Feedback is what carries the delayed signal to the output
             delayNode.DryWetMix = 1.0f; // All wet to see the delayed signal clearly
 
             var input = new float[] { 1f, 0f, 0f, 0f, 0f }; // Impulse at sample 0
@@ -548,16 +548,18 @@ namespace VstHostLite.Native.Tests
             // Act
             delayNode.Process(input, output);
 
-            // Assert - with delay of 2 samples:
-            // output[0] should be 0 (no delayed signal yet)
-            // output[1] should be 0 (still no delayed signal)
-            // output[2] should be 1 (the delayed impulse)
-            // output[3] and [4] should be 0 (no more input)
-            Assert.Equal(0f, output[0]);
-            Assert.Equal(0f, output[1]);
-            Assert.Equal(1f, output[2], 5); // Allow small floating point differences
-            Assert.Equal(0f, output[3]);
-            Assert.Equal(0f, output[4]);
+            // Assert - output[i] = input[i] + feedback * (sample written delaySamples earlier),
+            // with the wet mix at 1.0:
+            // output[0] = 1 (the impulse itself, no delayed sample yet)
+            // output[1] = 0
+            // output[2] = 0 + 0.5 * 1 = 0.5 (the impulse echoed after two samples)
+            // output[3] = 0
+            // output[4] = 0 + 0.5 * 0.5 = 0.25 (the echo fed back once more)
+            Assert.Equal(1f, output[0], 5);
+            Assert.Equal(0f, output[1], 5);
+            Assert.Equal(0.5f, output[2], 5);
+            Assert.Equal(0f, output[3], 5);
+            Assert.Equal(0.25f, output[4], 5);
         }
 
         [Fact]

@@ -19,7 +19,7 @@ namespace VstHostLite.Native
             ArgumentNullException.ThrowIfNull(buffer);
 
             var clone = AudioBuffer.Create(buffer.Channels, buffer.Frames);
-            Array.Copy(buffer.ToFlatArray(), clone.ToFlatArray(), buffer.ToFlatArray().Length);
+            clone.CopyFrom(buffer);
             return clone;
         }
 

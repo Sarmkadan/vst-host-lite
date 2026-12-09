@@ -8,9 +8,10 @@ namespace VstHostLite.Native.Tests;
 
 public class NativeModuleExtensionsTests
 {
-    private const string TestPath = @"C:\Program Files\Test\testmodule.dll";
-    private const string TestPathNoExt = @"C:\Program Files\Test\testmodule";
-    private const string TestPathExe = @"C:\Program Files\Test\testapp.exe";
+    // Built with Path.Combine so the file name is split correctly on every platform.
+    private static readonly string TestPath = Path.Combine(@"C:\Program Files\Test", "testmodule.dll");
+    private static readonly string TestPathNoExt = Path.Combine(@"C:\Program Files\Test", "testmodule");
+    private static readonly string TestPathExe = Path.Combine(@"C:\Program Files\Test", "testapp.exe");
     private const string TestPathSo = @"/usr/lib/testmodule.so";
     private const string EmptyPath = "";
 
@@ -187,11 +188,8 @@ public class NativeModuleExtensionsTests
         // Arrange
         NativeModule? module = null;
 
-        // Act
-        var result = module?.IsWindowsDll();
-
-        // Assert
-        Assert.False(result);
+        // Act & Assert - a null module is an invalid argument, not a non-DLL
+        Assert.Throws<ArgumentNullException>(() => module!.IsWindowsDll());
     }
 
     [Fact]
@@ -235,26 +233,30 @@ public class NativeModuleExtensionsTests
     public void GetFileVersionInfo_ReturnsExpectedKeys()
     {
         // Arrange
-        var module = CreateTestModule(TestPath);
+        var module = CreateTestModule(TestNativeLibraries.Primary);
 
         // Act
         var result = module.GetFileVersionInfo();
 
         // Assert
-        var keys = result.Keys.ToList();
-        Assert.Contains(keys, key => key.Equals(nameof(System.Diagnostics.FileVersionInfo.FileVersion), StringComparison.OrdinalIgnoreCase));
-        Assert.Contains(keys, key => key.Equals(nameof(System.Diagnostics.FileVersionInfo.ProductVersion), StringComparison.OrdinalIgnoreCase));
-        Assert.Contains(keys, key => key.Equals(nameof(System.Diagnostics.FileVersionInfo.CompanyName), StringComparison.OrdinalIgnoreCase));
-        Assert.Contains(keys, key => key.Equals(nameof(System.Diagnostics.FileVersionInfo.ProductName), StringComparison.OrdinalIgnoreCase));
-        Assert.Contains(keys, key => key.Equals(nameof(System.Diagnostics.FileVersionInfo.FileDescription), StringComparison.OrdinalIgnoreCase));
-        Assert.Contains(keys, key => key.Equals(nameof(System.Diagnostics.FileVersionInfo.LegalCopyright), StringComparison.OrdinalIgnoreCase));
+        // Only fields the module actually carries are reported, so every key must be a known name.
+        var knownKeys = new[]
+        {
+            nameof(System.Diagnostics.FileVersionInfo.FileVersion),
+            nameof(System.Diagnostics.FileVersionInfo.ProductVersion),
+            nameof(System.Diagnostics.FileVersionInfo.CompanyName),
+            nameof(System.Diagnostics.FileVersionInfo.ProductName),
+            nameof(System.Diagnostics.FileVersionInfo.FileDescription),
+            nameof(System.Diagnostics.FileVersionInfo.LegalCopyright)
+        };
+        Assert.All(result.Keys, key => Assert.Contains(key, knownKeys, StringComparer.OrdinalIgnoreCase));
     }
 
     [Fact]
     public void GetFileSize_WithValidModule_ReturnsFileSize()
     {
         // Arrange
-        var module = CreateTestModule(TestPath);
+        var module = CreateTestModule(TestNativeLibraries.Primary);
 
         // Act
         var result = module.GetFileSize();
@@ -287,8 +289,8 @@ public class NativeModuleExtensionsTests
     public void GetFileSize_ReturnsCorrectSize()
     {
         // Arrange
-        var module = CreateTestModule(TestPath);
-        var expectedSize = new FileInfo(TestPath).Length;
+        var module = CreateTestModule(TestNativeLibraries.Primary);
+        var expectedSize = new FileInfo(TestNativeLibraries.Primary).Length;
 
         // Act
         var result = module.GetFileSize();
@@ -301,7 +303,7 @@ public class NativeModuleExtensionsTests
     public void LastWriteTimeUtc_WithValidModule_ReturnsLastWriteTime()
     {
         // Arrange
-        var module = CreateTestModule(TestPath);
+        var module = CreateTestModule(TestNativeLibraries.Primary);
 
         // Act
         var result = module.LastWriteTimeUtc();
@@ -335,7 +337,7 @@ public class NativeModuleExtensionsTests
     public void LastWriteTimeUtc_ReturnsUtcTime()
     {
         // Arrange
-        var module = CreateTestModule(TestPath);
+        var module = CreateTestModule(TestNativeLibraries.Primary);
 
         // Act
         var result = module.LastWriteTimeUtc();

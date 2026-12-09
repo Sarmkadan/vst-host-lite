@@ -59,12 +59,12 @@ public class MidiEventQueueTests
     }
 
     [Fact]
-    public void EnqueueRange_NullOrEmpty_DoesNotThrowOrChangeQueue()
+    public void EnqueueRange_NullOrEmpty_ThrowsForNullAndDoesNotChangeQueue()
     {
         var queue = new MidiEventQueue();
 
-        // Null range – should be a no‑op
-        queue.EnqueueRange(null);
+        // Null range – rejected as an invalid argument, and the queue is left unchanged
+        Assert.Throws<ArgumentNullException>(() => queue.EnqueueRange(null!));
         Assert.Equal(0, queue.Count);
 
         // Empty range – also a no‑op

@@ -78,6 +78,13 @@ public sealed class AudioGraph : IAudioGraph
             throw new InvalidOperationException("Cannot connect a node to itself");
         if (HasPathTo(from, to))
             throw new InvalidOperationException("Cannot connect nodes that would create a cycle");
+
+        // Each node has at most one Next and one Prev, so drop the links being replaced.
+        if (from.Next is { } previousNext && previousNext.Prev == from)
+            previousNext.Prev = null;
+        if (to.Prev is { } previousPrev && previousPrev.Next == to)
+            previousPrev.Next = null;
+
         from.Next = to;
         to.Prev = from;
         _topologyDirty = true;
@@ -106,6 +113,26 @@ public sealed class AudioGraph : IAudioGraph
         _nodes.Add(node);
         _idToNode[_nodes.Count - 1] = node;
         _nodeToId[node] = _nodes.Count - 1;
+        _topologyDirty = true;
+    }
+
+    /// <summary>
+    /// Removes a node from the node list and rebuilds the id maps so that ids stay
+    /// equal to positions in <see cref="Nodes"/>. Marks the topology dirty.
+    /// </summary>
+    /// <param name="node">The node to remove; must be present in the graph.</param>
+    internal void RemoveTrackedNode(GraphNode node)
+    {
+        _nodes.Remove(node);
+
+        _idToNode.Clear();
+        _nodeToId.Clear();
+        for (var i = 0; i < _nodes.Count; i++)
+        {
+            _idToNode[i] = _nodes[i];
+            _nodeToId[_nodes[i]] = i;
+        }
+
         _topologyDirty = true;
     }
 
