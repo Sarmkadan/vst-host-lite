@@ -155,14 +155,17 @@ public static class AudioGraphValidation
                 continue;
             }
 
-            // Traverse backwards
-            for (var current = node; current != null; current = current.Prev)
+            // Traverse backwards. Each walk tracks its own visited set so that a cyclic
+            // Prev/Next chain terminates instead of looping forever.
+            var walked = new HashSet<GraphNode>();
+            for (var current = node; current != null && walked.Add(current); current = current.Prev)
             {
                 connectedComponents.Add(current);
             }
 
             // Traverse forwards
-            for (var current = node; current != null; current = current.Next)
+            walked.Clear();
+            for (var current = node; current != null && walked.Add(current); current = current.Next)
             {
                 connectedComponents.Add(current);
             }
