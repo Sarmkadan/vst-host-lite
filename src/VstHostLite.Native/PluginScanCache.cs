@@ -181,25 +181,29 @@ public static class PluginScanCache
             // This prevents crashes in the plugin from affecting the main process
             using var process = new Process
             {
-                StartInfo = new ProcessStartInfo
-                {
-                    FileName = Environment.ProcessPath ?? throw new InvalidOperationException(PluginScanCacheConstants.CouldNotDetermineProcessPathErrorMessage),
-                    Arguments = $"{PluginScanCacheConstants.ScanCommandArgument} \"{pluginPath}\"",
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    StandardOutputEncoding = System.Text.Encoding.UTF8,
-                    StandardErrorEncoding = System.Text.Encoding.UTF8
-                }
+                StartInfo = CreateScanStartInfo(
+                    Environment.ProcessPath ?? throw new InvalidOperationException(PluginScanCacheConstants.CouldNotDetermineProcessPathErrorMessage),
+                    pluginPath)
             };
 
             process.Start();
 
+            // Drain both pipes while the child runs. Reading only after WaitForExit would
+            // deadlock once the child fills the pipe buffer, and the scan would time out.
+            var outputTask = process.StandardOutput.ReadToEndAsync();
+            var errorTask = process.StandardError.ReadToEndAsync();
+
             // Wait for completion with timeout to prevent hanging
             if (!process.WaitForExit(PluginScanCacheConstants.ProcessTimeoutMilliseconds)) // 10 second timeout
             {
-                process.Kill();
+                // Kill the whole tree so plugin helper processes do not outlive the scan
+                process.Kill(entireProcessTree: true);
+                return null;
+            }
+
+            // Bound the wait in case a grandchild process keeps the pipes open after the child exits
+            if (!Task.WaitAll(new Task[] { outputTask, errorTask }, PluginScanCacheConstants.ProcessTimeoutMilliseconds))
+            {
                 return null;
             }
 
@@ -209,8 +213,8 @@ public static class PluginScanCache
                 return null;
             }
 
-            var output = process.StandardOutput.ReadToEnd();
-            var error = process.StandardError.ReadToEnd();
+            var output = outputTask.Result;
+            var error = errorTask.Result;
 
             if (!string.IsNullOrWhiteSpace(error))
             {
@@ -227,12 +231,37 @@ public static class PluginScanCache
             var infos = JsonSerializer.Deserialize<List<PluginClassInfo>>(output, _jsonOptions);
             return infos;
         }
-        catch
+        catch (Exception ex)
         {
-            // If anything goes wrong with process isolation, return null
+            // If anything goes wrong with process isolation, report it and return null
             // This allows the caller to fall back to non-isolated scanning
+            WriteLog($"event=scan_error pluginPath=\"{ToLogValue(pluginPath)}\" message=\"{ToLogValue(ex.Message)}\"");
             return null;
         }
+    }
+
+    /// <summary>
+    /// Builds the start info for the child process that scans a single plugin.
+    /// The plugin path is added as a separate argument, so quotes, spaces and trailing backslashes are passed through unchanged.
+    /// </summary>
+    /// <param name="executablePath">The executable to start (normally the current process path).</param>
+    /// <param name="pluginPath">The path to the VST3 plugin.</param>
+    /// <returns>Start info with redirected stdout/stderr and no shell.</returns>
+    internal static ProcessStartInfo CreateScanStartInfo(string executablePath, string pluginPath)
+    {
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = executablePath,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = System.Text.Encoding.UTF8,
+            StandardErrorEncoding = System.Text.Encoding.UTF8
+        };
+        startInfo.ArgumentList.Add(PluginScanCacheConstants.ScanCommandArgument);
+        startInfo.ArgumentList.Add(pluginPath);
+        return startInfo;
     }
 
     /// <summary>

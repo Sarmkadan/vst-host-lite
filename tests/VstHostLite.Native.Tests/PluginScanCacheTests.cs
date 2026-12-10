@@ -181,6 +181,27 @@ public class PluginScanCacheTests : IPluginScanCacheTests, IEquatable<PluginScan
     }
 
     /// <summary>
+    /// Verifies that the scan child process receives the plugin path as one unchanged argument,
+    /// including quotes, spaces and a trailing backslash.
+    /// </summary>
+    [Theory]
+    [InlineData("/plugins/Plain.vst3")]
+    [InlineData("/plugins/With Space.vst3")]
+    [InlineData("/plugins/Quote\"Name.vst3")]
+    [InlineData("/plugins/Trailing\\")]
+    public void CreateScanStartInfo_PassesPluginPathAsSingleArgument_WhenPathHasSpecialCharacters(string pluginPath)
+    {
+        // Act
+        var startInfo = PluginScanCache.CreateScanStartInfo("vsthost", pluginPath);
+
+        // Assert
+        Assert.Equal(new[] { PluginScanCacheConstants.ScanCommandArgument, pluginPath }, startInfo.ArgumentList);
+        Assert.False(startInfo.UseShellExecute);
+        Assert.True(startInfo.RedirectStandardOutput);
+        Assert.True(startInfo.RedirectStandardError);
+    }
+
+    /// <summary>
     /// Confirms that calling <see cref="PluginScanCache.ClearAll"/> removes all cache files
     /// associated with plugins in the test directory.
     /// </summary>
