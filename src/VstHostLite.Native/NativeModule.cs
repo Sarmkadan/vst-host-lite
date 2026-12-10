@@ -45,9 +45,18 @@ public sealed class NativeModule : IDisposable, IEquatable<NativeModule>
         if (!NativeLibrary.TryLoad(path, out var handle))
             throw new DllNotFoundException($"could not load native module: {path}");
 
-        ExitDelegate? exitDelegate = null;
-        var module = new NativeModule(path, handle, exitDelegate);
-        module.Enter();
+        var module = new NativeModule(path, handle, null);
+        try
+        {
+            module.Enter();
+        }
+        catch
+        {
+            // Entry failed or threw: release the handle now rather than waiting for the finalizer.
+            module.Dispose();
+            throw;
+        }
+
         return module;
     }
 
@@ -79,7 +88,9 @@ public sealed class NativeModule : IDisposable, IEquatable<NativeModule>
             var init = Marshal.GetDelegateForFunctionPointer<EntryDelegate>(fn);
             // On Linux ModuleEntry expects the bundle handle; passing the
             // module handle is what the SDK reference host does too.
-            _entered = init(_handle);
+            if (!init(_handle))
+                throw new InvalidOperationException($"VST3 entry point '{entry}' returned false: {Path}");
+            _entered = true;
         }
         else
         {
@@ -142,20 +153,31 @@ public sealed class NativeModule : IDisposable, IEquatable<NativeModule>
         if (_disposed)
             return;
 
+        _disposed = true;
+
         if (disposing)
         {
             // Dispose managed state (managed objects referenced from fields)
         }
 
-        // Always call exit delegate if we entered the module
-        if (_entered && _exitDelegate != null)
-        {
-            _exitDelegate();
-        }
+        // Nothing to release if Load failed before a handle was obtained.
+        if (_handle == 0)
+            return;
 
-        NativeLibrary.Free(_handle);
-        _handle = 0;
-        _disposed = true;
+        // Take the exit delegate out of the field so it runs at most once, and only while
+        // the handle is still valid: it runs before NativeLibrary.Free, never after.
+        var exit = _exitDelegate;
+        _exitDelegate = null;
+        try
+        {
+            if (_entered && exit != null)
+                exit();
+        }
+        finally
+        {
+            NativeLibrary.Free(_handle);
+            _handle = 0;
+        }
     }
 
     public bool Equals(NativeModule? other)
