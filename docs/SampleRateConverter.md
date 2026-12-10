@@ -30,7 +30,7 @@ A new array containing the resampled audio data. The length of the array is calc
 #### Behavior
 
 - If `input.Length` is 0, returns an empty array.
-- If `inputRate` equals `outputRate`, returns the input array unchanged (no allocation).
+- If `inputRate` equals `outputRate`, returns a copy of the input array.
 - Otherwise, performs linear interpolation to compute each output sample:
   - For each output sample index `i`, computes the corresponding position in the input stream: `position = i * inputRate / outputRate`
   - Uses the integer part of `position` as the base index and the fractional part for interpolation between adjacent input samples.
@@ -39,7 +39,8 @@ A new array containing the resampled audio data. The length of the array is calc
 #### Notes
 
 - This implementation uses linear interpolation which is computationally efficient but may not provide the highest quality resampling for all audio signals.
-- The method does not modify the input array; it always returns a new array unless the sample rates are equal.
+- The method does not modify the input array; it always returns a new array.
+- `inputRate` and `outputRate` must be positive; otherwise `ArgumentOutOfRangeException` is thrown. If the resampled length would exceed the maximum array length, `OverflowException` is thrown.
 - For real-time audio processing, consider the allocation overhead when sample rates differ.
 
 ## Example Usage
