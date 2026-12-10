@@ -18,13 +18,24 @@ public static class NativeModuleCache
     private sealed class CacheEntry : IDisposable
     {
         private readonly object _lock = new();
+        private readonly NativeModule _loadedModule;
         private int _refCount;
         private NativeModule? _module;
         private bool _disposed;
 
         public string Path { get; }
         public NativeModule Module => _module ?? throw new ObjectDisposedException(nameof(CacheEntry));
-        public int RefCount => _refCount;
+
+        public int RefCount
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _refCount;
+                }
+            }
+        }
 
         public bool IsDisposed
         {
@@ -40,8 +51,18 @@ public static class NativeModuleCache
         public CacheEntry(string path, NativeModule module)
         {
             Path = path;
+            _loadedModule = module;
             _module = module;
             _refCount = 1;
+        }
+
+        /// <summary>
+        /// Returns true when <paramref name="module"/> is the instance this entry was created with,
+        /// by reference. NativeModule.Equals compares paths, so it cannot tell instances apart.
+        /// </summary>
+        public bool Holds(NativeModule module)
+        {
+            return ReferenceEquals(_loadedModule, module);
         }
 
         public bool TryAcquire(out NativeModule module)
@@ -111,12 +132,14 @@ public static class NativeModuleCache
                 return module;
             }
 
-            // Entry exists but is disposed, remove it and fall through to load
-            _cache.TryRemove(path, out _);
+            // Entry exists but is disposed, remove it (only if it is still this entry, since
+            // another thread may have already replaced it) and fall through to load
+            _cache.TryRemove(new KeyValuePair<string, CacheEntry>(path, entry));
         }
 
-        // Slow path: need to load the module
-        lock (_cache)
+        // Slow path: need to load the module. Shares _cleanupLock with Clear so a load cannot
+        // interleave with a Clear snapshot and leave an undisposed entry behind.
+        lock (_cleanupLock)
         {
             // Double-check after acquiring lock
             if (_cache.TryGetValue(path, out entry))
@@ -146,6 +169,14 @@ public static class NativeModuleCache
 
         if (_cache.TryGetValue(path, out var entry))
         {
+            if (!entry.Holds(module))
+            {
+                // Stale instance (e.g. the cache was cleared and the path re-acquired): it does
+                // not belong to this entry, so it must not change the entry's reference count.
+                module.Dispose();
+                return;
+            }
+
             // An entry whose last reference was already released is disposed. Releasing it
             // again drops it from the cache so the path is no longer reported as cached.
             var wasDisposed = entry.IsDisposed;
@@ -175,10 +206,7 @@ public static class NativeModuleCache
 
         if (_cache.TryGetValue(path, out var entry))
         {
-            lock (entry)
-            {
-                return ((CacheEntry)entry).RefCount;
-            }
+            return entry.RefCount;
         }
 
         return -1;
