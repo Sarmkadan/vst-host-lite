@@ -143,49 +143,75 @@ public sealed class MidiEventQueue : IMidiEventQueue, IEquatable<MidiEventQueue>
 
         lock (_lock)
         {
-            // Apply overflow policy if queue is full
-            if (_events.Count >= Capacity)
-            {
-                switch (_overflowPolicy)
-                {
-                    case OverflowPolicy.DropOldest:
-                        _events.RemoveAt(0);
-                        break;
-                    case OverflowPolicy.DropNewest:
-                        return; // Drop the new event
-                    case OverflowPolicy.Throw:
-                        throw new InvalidOperationException($"MIDI event queue is full (capacity: {Capacity}).");
-                    default:
-                        throw new InvalidOperationException($"Unknown overflow policy: {_overflowPolicy}");
-                }
-            }
-
-            // Insert the event in sorted order by sample offset
-            int index = _events.BinarySearch(e, MidiEventComparer.Instance);
-            if (index < 0)
-            {
-                index = ~index;
-            }
-            _events.Insert(index, e);
+            EnqueueUnlocked(e);
         }
     }
 
     /// <summary>
-    /// Enqueues multiple MIDI events after validating each one.
+    /// Enqueues multiple MIDI events. The whole batch is validated before any event is inserted,
+    /// so an invalid event leaves the queue unchanged.
     /// </summary>
     /// <param name="events">The MIDI events to enqueue.</param>
     /// <exception cref="ArgumentNullException">Thrown when events is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when any event fields are out of valid range; no events are enqueued.</exception>
     public void EnqueueRange(IEnumerable<MidiEvent> events)
     {
         ArgumentNullException.ThrowIfNull(events);
 
+        var batch = events.ToList();
+        foreach (var e in batch)
+        {
+            ValidateMidiEvent(e);
+        }
+
         lock (_lock)
         {
-            foreach (var e in events)
+            foreach (var e in batch)
             {
-                Enqueue(e);
+                EnqueueUnlocked(e);
             }
         }
+    }
+
+    /// <summary>
+    /// Applies the overflow policy and inserts a pre-validated event. Caller must hold <c>_lock</c>.
+    /// </summary>
+    private void EnqueueUnlocked(MidiEvent e)
+    {
+        // Apply overflow policy if queue is full
+        if (_events.Count >= Capacity)
+        {
+            switch (_overflowPolicy)
+            {
+                case OverflowPolicy.DropOldest:
+                    _events.RemoveAt(0);
+                    break;
+                case OverflowPolicy.DropNewest:
+                    return; // Drop the new event
+                case OverflowPolicy.Throw:
+                    throw new InvalidOperationException($"MIDI event queue is full (capacity: {Capacity}).");
+                default:
+                    throw new InvalidOperationException($"Unknown overflow policy: {_overflowPolicy}");
+            }
+        }
+
+        // Upper-bound search: insert after the last event whose offset is <= the new one,
+        // so events with equal offsets keep their insertion (FIFO) order.
+        int low = 0;
+        int high = _events.Count;
+        while (low < high)
+        {
+            int mid = low + ((high - low) / 2);
+            if (_events[mid].SampleOffset <= e.SampleOffset)
+            {
+                low = mid + 1;
+            }
+            else
+            {
+                high = mid;
+            }
+        }
+        _events.Insert(low, e);
     }
 
     /// <summary>
@@ -283,19 +309,6 @@ public sealed class MidiEventQueue : IMidiEventQueue, IEquatable<MidiEventQueue>
     }
 
     /// <summary>
-    /// Compares MidiEvent instances by their SampleOffset for sorting.
-    /// </summary>
-    private sealed class MidiEventComparer : IComparer<MidiEvent>
-    {
-        public static readonly MidiEventComparer Instance = new();
-
-        public int Compare(MidiEvent x, MidiEvent y)
-        {
-            return x.SampleOffset.CompareTo(y.SampleOffset);
-        }
-    }
-
-    /// <summary>
     /// Policy for handling queue overflow when capacity is reached.
     /// </summary>
     public enum OverflowPolicy
@@ -363,14 +376,17 @@ public sealed class MidiEventQueue : IMidiEventQueue, IEquatable<MidiEventQueue>
 
     public override int GetHashCode()
     {
-        var hash = new HashCode();
-        hash.Add(Capacity);
-        hash.Add(_overflowPolicy);
-        foreach (var ev in _events)
+        lock (_lock)
         {
-            hash.Add(ev);
+            var hash = new HashCode();
+            hash.Add(Capacity);
+            hash.Add(_overflowPolicy);
+            foreach (var ev in _events)
+            {
+                hash.Add(ev);
+            }
+            return hash.ToHashCode();
         }
-        return hash.ToHashCode();
     }
 
     public static bool operator ==(MidiEventQueue? left, MidiEventQueue? right) =>

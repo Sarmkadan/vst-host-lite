@@ -113,6 +113,48 @@ public class MidiEventQueueTests
     }
 
     [Fact]
+    public void DequeueUpTo_SameSampleOffset_ReturnsEventsInInsertionOrder()
+    {
+        var queue = new MidiEventQueue();
+
+        // Retrigger at offset 0: NoteOff must stay ahead of the NoteOn that follows it
+        queue.Enqueue(MidiEvent.NoteOn(60, 100, 0));
+        queue.Enqueue(MidiEvent.NoteOff(60, 0, 0));
+        queue.Enqueue(MidiEvent.NoteOn(60, 90, 0));
+        queue.Enqueue(MidiEvent.NoteOn(62, 80, 5));
+        queue.Enqueue(MidiEvent.NoteOff(62, 0, 5));
+
+        var result = queue.DequeueUpTo(5);
+        Assert.Equal(5, result.Length);
+        Assert.Equal(0x90, result[0].Status);
+        Assert.Equal(100, result[0].Data2);
+        Assert.Equal(0x80, result[1].Status);
+        Assert.Equal(0x90, result[2].Status);
+        Assert.Equal(90, result[2].Data2);
+        Assert.Equal(62, result[3].Data1);
+        Assert.Equal(0x80, result[4].Status);
+    }
+
+    [Fact]
+    public void EnqueueRange_WithInvalidEvent_LeavesQueueUnchanged()
+    {
+        var queue = new MidiEventQueue();
+        queue.Enqueue(MidiEvent.NoteOn(60, 100, 10));
+
+        // Second event has Data1 = 200, outside the 7-bit MIDI range
+        var batch = new[]
+        {
+            MidiEvent.NoteOn(61, 100, 20),
+            new MidiEvent(0x90, 200, 100, 30),
+            MidiEvent.NoteOn(62, 100, 40),
+        };
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => queue.EnqueueRange(batch));
+        Assert.Equal(1, queue.Count);
+        Assert.Equal(10, queue.Peek().SampleOffset);
+    }
+
+    [Fact]
     public void Clear_EmptiesQueue()
     {
         var queue = new MidiEventQueue();
