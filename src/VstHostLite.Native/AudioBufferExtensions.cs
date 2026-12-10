@@ -126,5 +126,96 @@ namespace VstHostLite.Native
                 thisSpan[i] += otherSpan[i] * mixFactor;
             }
         }
+
+        /// <summary>
+        /// Converts a multi-channel audio buffer to a mono buffer by averaging the channels.
+        /// </summary>
+        /// <param name="buffer">The source audio buffer.</param>
+        /// <returns>A new mono audio buffer with averaged channel data.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when buffer is null.</exception>
+        public static AudioBuffer ToMono(this AudioBuffer buffer)
+        {
+            ArgumentNullException.ThrowIfNull(buffer);
+
+            var monoBuffer = AudioBuffer.Create(1, buffer.Frames);
+            Span<float> monoSpan = monoBuffer.AsSpan();
+            ReadOnlySpan<float> bufferSpan = buffer.AsSpan();
+
+            for (int frame = 0; frame < buffer.Frames; frame++)
+            {
+                float sum = 0.0f;
+                for (int channel = 0; channel < buffer.Channels; channel++)
+                {
+                    sum += bufferSpan[frame * buffer.Channels + channel];
+                }
+                monoSpan[frame] = sum / buffer.Channels;
+            }
+
+            return monoBuffer;
+        }
+
+        /// <summary>
+        /// Copies a specific channel from the audio buffer to a target span.
+        /// </summary>
+        /// <param name="buffer">The source audio buffer.</param>
+        /// <param name="channel">The channel index to copy from.</param>
+        /// <param name="target">The target span to copy the channel data to.</param>
+        /// <exception cref="ArgumentNullException">Thrown when buffer is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when channel is out of range or target span is too small.</exception>
+        public static void CopyChannel(this AudioBuffer buffer, int channel, Span<float> target)
+        {
+            ArgumentNullException.ThrowIfNull(buffer);
+
+            if (channel < 0 || channel >= buffer.Channels)
+                throw new ArgumentException($"Channel {channel} is out of range [0, {buffer.Channels - 1}]", nameof(channel));
+
+            if (target.Length < buffer.Frames)
+                throw new ArgumentException("Target span is too small to hold the channel data", nameof(target));
+
+            ReadOnlySpan<float> bufferSpan = buffer.AsSpan();
+            for (int frame = 0; frame < buffer.Frames; frame++)
+            {
+                target[frame] = bufferSpan[frame * buffer.Channels + channel];
+            }
+        }
+
+        /// <summary>
+        /// Applies a gain factor to all samples in the audio buffer.
+        /// </summary>
+        /// <param name="buffer">The audio buffer to apply gain to.</param>
+        /// <param name="gain">The gain factor to apply (0.0 to 1.0).</param>
+        /// <exception cref="ArgumentNullException">Thrown when buffer is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when gain is outside the valid range.</exception>
+        public static void ApplyGain(this AudioBuffer buffer, float gain)
+        {
+            ArgumentNullException.ThrowIfNull(buffer);
+
+            if (gain < 0.0f || gain > 1.0f)
+                throw new ArgumentException("Gain factor must be between 0.0 and 1.0", nameof(gain));
+
+            Span<float> bufferSpan = buffer.AsSpan();
+            for (int i = 0; i < bufferSpan.Length; i++)
+            {
+                bufferSpan[i] *= gain;
+            }
+        }
+
+        /// <summary>
+        /// Calculates the duration of the audio buffer in seconds.
+        /// </summary>
+        /// <param name="buffer">The audio buffer to calculate duration for.</param>
+        /// <param name="sampleRate">The sample rate in Hz.</param>
+        /// <returns>The duration in seconds.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when buffer is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when sampleRate is not positive.</exception>
+        public static double Duration(this AudioBuffer buffer, int sampleRate)
+        {
+            ArgumentNullException.ThrowIfNull(buffer);
+
+            if (sampleRate <= 0)
+                throw new ArgumentException("Sample rate must be positive", nameof(sampleRate));
+
+            return (double)buffer.Frames / sampleRate;
+        }
     }
 }
