@@ -586,5 +586,58 @@ namespace VstHostLite.Native.Tests
             // Assert - with dry/wet mix = 0, output should equal input exactly
             Assert.Equal(input, output);
         }
+
+        [Fact]
+        /// <summary>
+        /// Tests that two freshly constructed nodes with identical parameters are equal
+        /// and produce the same hash code.
+        /// </summary>
+        public void Equals_WithIdenticalFreshNodes_ReturnsTrueAndSameHashCode()
+        {
+            // Arrange
+            var first = new DelayNode("test-equal", 1000f, 44100, 128);
+            var second = new DelayNode("test-equal", 1000f, 44100, 128);
+
+            // Act & Assert
+            Assert.True(first.Equals(second));
+            Assert.Equal(first.GetHashCode(), second.GetHashCode());
+        }
+
+        [Fact]
+        /// <summary>
+        /// Tests that two nodes with different delay times are not equal.
+        /// </summary>
+        public void Equals_WithDifferentDelaySamples_ReturnsFalse()
+        {
+            // Arrange
+            var first = new DelayNode("test-delay-a", 1000f, 44100, 128);
+            var second = new DelayNode("test-delay-b", 1000f, 44100, 128);
+            second.DelaySamples = 100;
+
+            // Act & Assert
+            Assert.False(first.Equals(second));
+            Assert.False(first == second);
+        }
+
+        [Fact]
+        /// <summary>
+        /// Tests that a node's hash code is unchanged after processing audio.
+        /// </summary>
+        public void GetHashCode_AfterProcess_DoesNotChange()
+        {
+            // Arrange
+            const int frames = 4;
+            var delayNode = new DelayNode("test-hash-stable", 1000f, 44100, frames);
+            int hashBefore = delayNode.GetHashCode();
+            var input = new float[] { 1f, 0.5f, -0.5f, -1f };
+            var output = new float[frames];
+
+            // Act
+            delayNode.Process(input, output);
+            delayNode.Process(input, output);
+
+            // Assert
+            Assert.Equal(hashBefore, delayNode.GetHashCode());
+        }
     }
 }

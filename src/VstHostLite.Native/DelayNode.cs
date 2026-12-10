@@ -192,6 +192,7 @@ public sealed class DelayNode : IEquatable<DelayNode>
 
         return _maxDelaySamples == other._maxDelaySamples &&
                _frames == other._frames &&
+               _delaySamples == other._delaySamples &&
                _delayBuffer.SequenceEqual(other._delayBuffer) &&
                _writeIndex == other._writeIndex &&
                _feedback == other._feedback &&
@@ -205,7 +206,9 @@ public sealed class DelayNode : IEquatable<DelayNode>
 
     public override int GetHashCode()
     {
-        return HashCode.Combine(_maxDelaySamples, _frames, _delayBuffer, _writeIndex, _feedback, _dryWetMix);
+        // Only immutable configuration is hashed, so the hash is stable across Process() calls
+        // and equal nodes always produce equal hashes.
+        return HashCode.Combine(_maxDelaySamples, _frames);
     }
 
     public static bool operator ==(DelayNode? left, DelayNode? right)
