@@ -5,6 +5,7 @@ using Xunit;
 /// <summary>
 /// Tests for <see cref="CliArgs"/> class
 /// </summary>
+[Collection(CliConsoleCollection.Name)]
 public class CliArgsTests : IEquatable<CliArgsTests>
 {
     public bool Equals(CliArgsTests? other)

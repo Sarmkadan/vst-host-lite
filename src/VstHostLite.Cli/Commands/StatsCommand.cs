@@ -24,6 +24,14 @@ public class StatsCommand : ICliCommand
             string json = File.ReadAllText(jsonPath);
             var graph = AudioGraphJsonExtensions.FromJson(json);
 
+            // GetNodesInOrder walks the links without a visited set and never returns on a cycle.
+            var cycleProblem = graph.Validate().FirstOrDefault(p => p.Contains("contains a cycle", StringComparison.Ordinal));
+            if (cycleProblem != null)
+            {
+                Console.Error.WriteLine($"error: {cycleProblem}");
+                return 1;
+            }
+
             var nodes = graph.Nodes;
             var nodesInOrder = graph.GetNodesInOrder().ToList();
 
