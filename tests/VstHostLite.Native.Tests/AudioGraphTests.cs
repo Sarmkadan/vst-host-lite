@@ -820,4 +820,193 @@ public class AudioGraphTests : IAudioGraphTests, IEquatable<AudioGraphTests>
         Assert.Equal(node1, node3.Prev);
         Assert.Null(node2.Prev); // Old connection is cleared
     }
+
+    [Fact]
+    public void Connect_ReplacingPrev_UnlinksOldSourceNext()
+    {
+        // Arrange
+        var graph = new AudioGraph();
+        var a = graph.AddNode("a", nint.Zero);
+        var b = graph.AddNode("b", nint.Zero);
+        var x = graph.AddNode("x", nint.Zero);
+        graph.Connect(a, b);
+
+        // Act - b's single Prev moves from a to x
+        graph.Connect(x, b);
+
+        // Assert
+        Assert.Null(a.Next);
+        Assert.Equal(b, x.Next);
+        Assert.Equal(x, b.Prev);
+    }
+
+    [Fact]
+    public void Connect_SelfConnection_ThrowsAndLeavesLinksUntouched()
+    {
+        // Arrange
+        var graph = new AudioGraph();
+        var node = graph.AddNode("node", nint.Zero);
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => graph.Connect(node, node));
+        Assert.Contains("itself", exception.Message);
+        Assert.Null(node.Next);
+        Assert.Null(node.Prev);
+    }
+
+    [Fact(Skip = "Bug: Connect runs HasPathTo(from, to) instead of HasPathTo(to, from), so the edge c -> a that closes a -> b -> c is accepted. Fix AudioGraph.Connect, then unskip. Note: Validate_*Cycle tests in AudioGraphValidationTests rely on the silent acceptance and will need updating with the fix.")]
+    public void Connect_EdgeClosingCycle_ThrowsAndLeavesLinksUntouched()
+    {
+        // Arrange
+        var graph = new AudioGraph();
+        var a = graph.AddNode("a", nint.Zero);
+        var b = graph.AddNode("b", nint.Zero);
+        var c = graph.AddNode("c", nint.Zero);
+        graph.Connect(a, b);
+        graph.Connect(b, c);
+
+        // Act & Assert
+        Assert.Throws<InvalidOperationException>(() => graph.Connect(c, a));
+        Assert.Equal(b, a.Next);
+        Assert.Equal(c, b.Next);
+        Assert.Null(c.Next);
+        Assert.Null(a.Prev);
+    }
+
+    [Fact(Skip = "Bug: Connect does not check that both nodes belong to this graph; GetProcessingOrder then fails with KeyNotFoundException in ComputeTopologicalOrder. Expected: Connect rejects a node that was never added with ArgumentException. Fix AudioGraph.Connect, then unskip.")]
+    public void Connect_NodeNotInGraph_ThrowsArgumentException()
+    {
+        // Arrange
+        var graph = new AudioGraph();
+        var a = graph.AddNode("a", nint.Zero);
+        var outsider = new GraphNode("outsider", nint.Zero);
+
+        // Act & Assert
+        Assert.Throws<ArgumentException>(() => graph.Connect(a, outsider));
+    }
+
+    [Fact]
+    public void GetProcessingOrder_TiesBrokenByInsertionIndex_InterleavesIndependentChains()
+    {
+        // Arrange - insertion order A1, B1, A2, B2; chains A1 -> A2 and B1 -> B2
+        var graph = new AudioGraph();
+        var a1 = graph.AddNode("A1", nint.Zero);
+        var b1 = graph.AddNode("B1", nint.Zero);
+        var a2 = graph.AddNode("A2", nint.Zero);
+        var b2 = graph.AddNode("B2", nint.Zero);
+        graph.Connect(a1, a2);
+        graph.Connect(b1, b2);
+
+        // Act
+        var names = graph.GetProcessingOrder().Select(n => n.Name).ToList();
+
+        // Assert - among ready nodes the earliest-inserted one goes first, so the chains alternate
+        Assert.Equal(new[] { "A1", "B1", "A2", "B2" }, names);
+    }
+
+    [Fact]
+    public void GetProcessingOrder_ReusesCachedOrder_UntilTopologyChanges()
+    {
+        // Arrange
+        var graph = new AudioGraph();
+        var a = graph.AddNode("a", nint.Zero);
+        var b = graph.AddNode("b", nint.Zero);
+        graph.Connect(a, b);
+        var first = graph.GetProcessingOrder().ToList();
+
+        // Act - closing the cycle through the public link setter does not mark the topology dirty
+        b.Next = a;
+        var second = graph.GetProcessingOrder();
+
+        // Assert - the cached order is returned without recomputing
+        Assert.Equal(first, second);
+
+        // Adding a node marks the topology dirty, so the next query recomputes and detects the cycle
+        graph.AddNode("c", nint.Zero);
+        Assert.Throws<InvalidOperationException>(() => graph.GetProcessingOrder());
+    }
+
+    [Fact]
+    public void GetProcessingOrder_RecomputesAfterConnectAndAddNode()
+    {
+        // Arrange
+        var graph = new AudioGraph();
+        var a = graph.AddNode("a", nint.Zero);
+        var b = graph.AddNode("b", nint.Zero);
+        var c = graph.AddNode("c", nint.Zero);
+        Assert.Equal(new[] { a, b, c }, graph.GetProcessingOrder());
+
+        // Act - Connect(c, a) makes a depend on c
+        graph.Connect(c, a);
+
+        // Assert
+        Assert.Equal(new[] { b, c, a }, graph.GetProcessingOrder());
+
+        // Act - a new node must show up in the next query
+        var d = graph.AddNode("d", nint.Zero);
+
+        // Assert
+        var order = graph.GetProcessingOrder();
+        Assert.Equal(4, order.Count);
+        Assert.Contains(d, order);
+    }
+
+    [Fact]
+    public void GetProcessingOrderIds_AfterRemoveNode_MapsToRenumberedIndices()
+    {
+        // Arrange - x = 0, y = 1, z = 2; z feeds x
+        var graph = new AudioGraph();
+        var x = graph.AddNode("x", nint.Zero);
+        var y = graph.AddNode("y", nint.Zero);
+        var z = graph.AddNode("z", nint.Zero);
+        graph.Connect(z, x);
+
+        // Act - removing y renumbers x to 0 and z to 1
+        graph.RemoveNode(y);
+        var order = graph.GetProcessingOrder();
+        var ids = graph.GetProcessingOrderIds();
+
+        // Assert
+        Assert.Equal(new[] { 1, 0 }, ids);
+        Assert.Equal(new[] { z, x }, order);
+        for (var i = 0; i < ids.Count; i++)
+        {
+            Assert.Same(order[i], graph.Nodes[ids[i]]);
+        }
+    }
+
+    [Fact]
+    public void GetProcessingOrder_CycleFromDirectLinks_ThrowsWithCyclePath()
+    {
+        // Arrange - build a two-node cycle by assigning the links directly
+        var graph = new AudioGraph();
+        var node1 = graph.AddNode("node1", nint.Zero);
+        var node2 = graph.AddNode("node2", nint.Zero);
+        node1.Next = node2;
+        node2.Prev = node1;
+        node2.Next = node1;
+        node1.Prev = node2;
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => graph.GetProcessingOrder());
+        Assert.Contains("Cycle path:", exception.Message);
+    }
+
+    [Fact(Skip = "Bug: the cycle path in the exception message lists node ids (e.g. \"[0 → 1 → 0]\"), not node names. Fix AudioGraph.FormatCyclePath to use GraphNode.Name, then unskip.")]
+    public void GetProcessingOrder_CycleFromDirectLinks_NamesNodesInCyclePath()
+    {
+        // Arrange
+        var graph = new AudioGraph();
+        var node1 = graph.AddNode("node1", nint.Zero);
+        var node2 = graph.AddNode("node2", nint.Zero);
+        node1.Next = node2;
+        node2.Prev = node1;
+        node2.Next = node1;
+        node1.Prev = node2;
+
+        // Act & Assert
+        var exception = Assert.Throws<InvalidOperationException>(() => graph.GetProcessingOrder());
+        Assert.Contains("node1", exception.Message);
+        Assert.Contains("node2", exception.Message);
+    }
 }
