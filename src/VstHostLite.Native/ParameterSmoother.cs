@@ -26,9 +26,9 @@ namespace VstHostLite.Native
         /// <param name="initialValue">Initial value of the parameter.</param>
         public ParameterSmoother(float sampleRate, float timeConstantSeconds, float initialValue = 0f)
         {
-            if (sampleRate <= 0)
+            if (!(sampleRate > 0))
                 throw new ArgumentOutOfRangeException(nameof(sampleRate), "Sample rate must be positive.");
-            if (timeConstantSeconds <= 0)
+            if (!(timeConstantSeconds > 0))
                 throw new ArgumentOutOfRangeException(nameof(timeConstantSeconds), "Time constant must be positive.");
 
             _sampleRate = sampleRate;
