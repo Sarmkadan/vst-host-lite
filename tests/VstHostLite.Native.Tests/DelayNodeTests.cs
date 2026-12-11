@@ -639,5 +639,205 @@ namespace VstHostLite.Native.Tests
             // Assert
             Assert.Equal(hashBefore, delayNode.GetHashCode());
         }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(3)]
+        [InlineData(10)]
+        /// <summary>
+        /// Tests that with feedback 0.5 and a fully wet mix, an impulse's first echo appears at exactly
+        /// stream index N, where N is <see cref="DelayNode.DelaySamples"/>, with amplitude 0.5. The stream
+        /// spans four 4-frame blocks, so N = 10 lands in a later block than the impulse. Each further
+        /// repeat is at a multiple of N with the amplitude halved again.
+        /// </summary>
+        /// <param name="delaySamples">The delay in samples between the impulse and its echo.</param>
+        public void Process_ImpulseWithDelaySamples_EchoReappearsExactlyNSamplesLater(int delaySamples)
+        {
+            // Arrange
+            const int frames = 4;
+            const int blocks = 4;
+            var delayNode = new DelayNode("test-impulse-n", 20f, 1000, frames);
+            delayNode.DelaySamples = delaySamples;
+            delayNode.Feedback = 0.5f;
+            delayNode.DryWetMix = 1f;
+
+            var input = new float[frames * blocks];
+            input[0] = 1f;
+
+            // Act
+            var actual = ProcessInBlocks(delayNode, input, frames);
+
+            // Assert
+            var expected = new float[input.Length];
+            float amplitude = 1f;
+            for (int index = 0; index < expected.Length; index += delaySamples)
+            {
+                expected[index] = amplitude;
+                amplitude *= 0.5f;
+            }
+            Assert.Equal(expected, actual);
+        }
+
+        [Fact]
+        /// <summary>
+        /// Tests that with feedback 0.5, a delay of 3 samples and a fully wet mix, an impulse
+        /// repeats every 3 samples with its amplitude halved each time (1, 0.5, 0.25, 0.125).
+        /// </summary>
+        public void Process_WithHalfFeedback_RepeatsDecayByHalfEveryDelaySamples()
+        {
+            // Arrange
+            const int frames = 4;
+            var delayNode = new DelayNode("test-decay", 10f, 1000, frames);
+            delayNode.DelaySamples = 3;
+            delayNode.Feedback = 0.5f;
+            delayNode.DryWetMix = 1f;
+
+            var input = new float[12];
+            input[0] = 1f;
+
+            // Act
+            var actual = ProcessInBlocks(delayNode, input, frames);
+
+            // Assert
+            Assert.Equal(new float[] { 1f, 0f, 0f, 0.5f, 0f, 0f, 0.25f, 0f, 0f, 0.125f, 0f, 0f }, actual);
+        }
+
+        [Fact]
+        /// <summary>
+        /// Tests that with <see cref="DelayNode.DelaySamples"/> equal to <see cref="DelayNode.MaxDelaySamples"/>
+        /// (5 samples), the read index wraps onto the write index. The slot is read before it is written,
+        /// so the echo still appears exactly 5 samples after the impulse and repeats every 5 samples.
+        /// </summary>
+        public void Process_WithDelaySamplesEqualToMaxDelaySamples_EchoesAfterFullBufferLength()
+        {
+            // Arrange
+            const int frames = 4;
+            var delayNode = new DelayNode("test-max-delay", 5f, 1000, frames);
+            Assert.Equal(5, delayNode.MaxDelaySamples);
+            delayNode.DelaySamples = 5;
+            delayNode.Feedback = 0.5f;
+            delayNode.DryWetMix = 1f;
+
+            var input = new float[12];
+            input[0] = 1f;
+
+            // Act
+            var actual = ProcessInBlocks(delayNode, input, frames);
+
+            // Assert - s[0] = 1, s[5] = 0.5 * s[0] = 0.5, s[10] = 0.5 * s[5] = 0.25
+            Assert.Equal(new float[] { 1f, 0f, 0f, 0f, 0f, 0.5f, 0f, 0f, 0f, 0f, 0.25f, 0f }, actual);
+        }
+
+        [Fact]
+        /// <summary>
+        /// Tests that with <see cref="DelayNode.DelaySamples"/> set to zero and zero feedback, each output
+        /// sample equals <c>input * (1 - mix) + input * mix</c> for a 0.3 dry/wet mix.
+        /// </summary>
+        public void Process_WithZeroDelaySamplesAndNoFeedback_MatchesDryWetFormula()
+        {
+            // Arrange
+            const float mix = 0.3f;
+            const int frames = 4;
+            var delayNode = new DelayNode("test-zero-delay-mix", 10f, 1000, frames);
+            delayNode.DelaySamples = 0;
+            delayNode.Feedback = 0f;
+            delayNode.DryWetMix = mix;
+
+            var input = new float[] { 0.5f, -0.25f, 1f, -1f };
+            var output = new float[frames];
+
+            // Act
+            delayNode.Process(input, output);
+
+            // Assert
+            for (int i = 0; i < frames; i++)
+            {
+                float expected = input[i] * (1f - mix) + input[i] * mix;
+                Assert.Equal(expected, output[i], 5);
+            }
+        }
+
+        [Fact]
+        /// <summary>
+        /// Tests that <see cref="DelayNode.Reset"/> clears a pending echo tail. Without a reset, an echo
+        /// queued 6 samples after an impulse appears in the following silent block. After a reset, that
+        /// same silent block produces only zeros.
+        /// </summary>
+        public void Reset_AfterImpulse_ClearsPendingTail()
+        {
+            // Arrange
+            const int frames = 4;
+            var delayNode = new DelayNode("test-reset-tail", 10f, 1000, frames);
+            delayNode.DelaySamples = 6;
+            delayNode.Feedback = 0.5f;
+            delayNode.DryWetMix = 1f;
+
+            var impulseBlock = new float[] { 1f, 0f, 0f, 0f };
+            var silence = new float[frames];
+            var output = new float[frames];
+
+            // Act & Assert - control: the echo is still pending and lands at index 2 of the next block
+            delayNode.Process(impulseBlock, output);
+            delayNode.Process(silence, output);
+            Assert.Equal(new float[] { 0f, 0f, 0.5f, 0f }, output);
+
+            // Act & Assert - after reset, the tail is gone
+            delayNode.Reset();
+            delayNode.Process(silence, output);
+            Assert.Equal(new float[frames], output);
+        }
+
+        [Fact]
+        /// <summary>
+        /// Tests that changing <see cref="DelayNode.DelaySamples"/> between blocks, including to the
+        /// minimum, the maximum and back, neither throws nor produces output outside the bounds that
+        /// constant unit input with feedback 0.5 implies (|output| &lt;= 2).
+        /// </summary>
+        public void Process_ChangingDelaySamplesMidStream_DoesNotThrowAndStaysBounded()
+        {
+            // Arrange
+            const int frames = 4;
+            var delayNode = new DelayNode("test-mid-stream", 10f, 1000, frames);
+            delayNode.Feedback = 0.5f;
+            delayNode.DryWetMix = 1f;
+
+            int[] delays = { 2, 0, 10, 1, 7, 10, 0, 3 };
+            var block = new float[frames];
+            Array.Fill(block, 1f);
+            var output = new float[frames];
+
+            foreach (var delay in delays)
+            {
+                // Act
+                delayNode.DelaySamples = delay;
+                delayNode.Process(block, output);
+
+                // Assert
+                foreach (var sample in output)
+                {
+                    Assert.InRange(sample, -2f, 2f);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Feeds <paramref name="input"/> through <paramref name="delayNode"/> in consecutive blocks of
+        /// <paramref name="frames"/> samples and returns the concatenated output.
+        /// </summary>
+        private static float[] ProcessInBlocks(DelayNode delayNode, float[] input, int frames)
+        {
+            var output = new float[input.Length];
+            var blockIn = new float[frames];
+            var blockOut = new float[frames];
+
+            for (int offset = 0; offset < input.Length; offset += frames)
+            {
+                Array.Copy(input, offset, blockIn, 0, frames);
+                delayNode.Process(blockIn, blockOut);
+                Array.Copy(blockOut, 0, output, offset, frames);
+            }
+
+            return output;
+        }
     }
 }
